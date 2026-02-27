@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::{
     decoder::{QuickDecode, SharpeningBuffer},
     errors::AprilTagError,
@@ -122,8 +124,8 @@ pub enum TagFamilyKind {
     /// The TagStandard52H13 Family. [TagFamily::tagstandard52_h13]
     TagStandard52H13,
     /// A custom tag family, allowing users to supply a fully defined [`TagFamily`] instance.
-    // TODO: Currently, we are cloning TagFamily if it's custom. Look into optimizing this in the future.
-    Custom(Box<TagFamily>),
+    /// Stored in an [`Arc`] so cloning [`TagFamilyKind`] is cheap (refcount increment only).
+    Custom(Arc<TagFamily>),
 }
 
 impl TagFamilyKind {
@@ -172,7 +174,7 @@ fn to_tag_family_kind_impl(value: &TagFamily) -> TagFamilyKind {
         "tagcustom48_h12" => TagFamilyKind::TagCustom48H12,
         "tagstandard41_h12" => TagFamilyKind::TagStandard41H12,
         "tagstandard52_h13" => TagFamilyKind::TagStandard52H13,
-        _ => TagFamilyKind::Custom(Box::new(value.clone())),
+        _ => TagFamilyKind::Custom(Arc::new(value.clone())),
     }
 }
 
@@ -190,7 +192,7 @@ impl TryFrom<TagFamilyKind> for TagFamily {
             TagFamilyKind::TagCustom48H12 => TagFamily::tagcustom48_h12(),
             TagFamilyKind::TagStandard41H12 => TagFamily::tagstandard41_h12(),
             TagFamilyKind::TagStandard52H13 => TagFamily::tagstandard52_h13(),
-            TagFamilyKind::Custom(tag_family) => Ok(*tag_family),
+            TagFamilyKind::Custom(tag_family) => Ok((*tag_family).clone()),
         }
     }
 }
@@ -223,6 +225,31 @@ fn to_tag_family_impl(value: &TagFamilyKind) -> Result<TagFamily, AprilTagError>
         TagFamilyKind::TagStandard41H12 => TagFamily::tagstandard41_h12(),
         TagFamilyKind::TagStandard52H13 => TagFamily::tagstandard52_h13(),
         TagFamilyKind::Custom(tag_family) => Ok(tag_family.as_ref().clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    /// Asserts that cloning `TagFamilyKind::Custom` shares the same allocation (cheap clone).
+    #[test]
+    fn test_custom_tag_family_kind_clone_shares_arc() {
+        let mut family = TagFamily::tag36_h11().unwrap();
+        family.name = "my_custom_family".to_string();
+        let kind = TagFamilyKind::from(&family);
+        let kind_clone = kind.clone();
+        match (&kind, &kind_clone) {
+            (TagFamilyKind::Custom(a), TagFamilyKind::Custom(b)) => {
+                assert!(
+                    Arc::ptr_eq(a, b),
+                    "cloned Custom should share the same Arc allocation"
+                );
+            }
+            _ => panic!("expected both to be TagFamilyKind::Custom"),
+        }
     }
 }
 

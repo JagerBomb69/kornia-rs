@@ -37,7 +37,7 @@ impl PyDecodeTagsConfig {
         Python::attach(|py| {
             let py_family = family.borrow(py).into_tag_family_kind()?;
             let inner = match py_family.0 {
-                TagFamilyKind::Custom(inner) => *inner,
+                TagFamilyKind::Custom(inner) => (*inner).clone(),
                 // The into_tag_family_kind always wraps every TagFamily into TagFamilyKind::Custom
                 _ => unreachable!(),
             };
@@ -384,7 +384,7 @@ pub mod family {
                     sharpening_buffer: sharpening_buffer.0,
                 };
 
-                let kind = TagFamilyKind::Custom(Box::new(tag_family));
+                let kind = TagFamilyKind::Custom(std::sync::Arc::new(tag_family));
                 Ok(PyTagFamilyKind(kind))
             })
         }
@@ -509,7 +509,7 @@ pub mod family {
             let updated = family
                 .with_max_hamming(max_hamming)
                 .map_err(|e| PyErr::new::<PyException, _>(e.to_string()))?;
-            Ok(Self(TagFamilyKind::Custom(Box::new(updated))))
+            Ok(Self(TagFamilyKind::Custom(std::sync::Arc::new(updated))))
         }
 
         #[staticmethod]
